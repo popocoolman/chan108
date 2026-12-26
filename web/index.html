@@ -1,0 +1,188 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>chan_fusion · 缠论K线可视化</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23ef4444'/%3E%3Ctext x='16' y='23' font-size='20' text-anchor='middle' fill='%23fff' font-family='sans-serif'%3E%E7%BC%A0%3C/text%3E%3C/svg%3E" />
+  <link rel="stylesheet" href="/style.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="logo">缠</span>
+      <div>
+        <div class="title">chan_fusion 缠论K线</div>
+        <div class="subtitle">父级 · 次级 · 笔 · 线段 · 中枢 · 买卖点 · 背驰 · 递归 · 结合律</div>
+      </div>
+    </div>
+    <div class="controls">
+      <label class="field">股票
+        <input id="symbolInput" list="symbolList" value="sz002565" placeholder="sz002565 / 002565" autocomplete="off" spellcheck="false" />
+        <datalist id="symbolList"></datalist>
+      </label>
+      <label class="field">父级周期
+        <select id="freqSelect">
+          <option value="1d">日线</option>
+          <option value="1w">周线</option>
+          <option value="1M">月线</option>
+          <option value="1m">1分钟</option>
+          <option value="5m">5分钟</option>
+          <option value="15m">15分钟</option>
+          <option value="30m">30分钟</option>
+          <option value="60m">60分钟</option>
+        </select>
+      </label>
+      <label class="field">次级周期
+        <select id="childFreqSelect"></select>
+      </label>
+      <label class="field" title="各周期数据全量加载并参与递归构造；此处仅控制初始显示窗口（滚轮缩放/拖动可查看全量历史）">显示K线数
+        <select id="lastSelect">
+          <option value="200">200</option>
+          <option value="300">300</option>
+          <option value="400">400</option>
+          <option value="600" selected>600</option>
+          <option value="900">900</option>
+          <option value="1200">1200</option>
+        </select>
+      </label>
+      <button id="loadBtn" class="primary">加载</button>
+      <button id="resetBtn">重置视图</button>
+      <button id="autoRefreshChip" class="auto-chip wait" type="button" title="交易时段（09:25-11:30 / 13:00-15:00）每 1 分钟自动刷新 K 线并重算缠论结构；点击可开关">自动刷新：连接中…</button>
+    </div>
+    <div class="quick" id="quickSymbols"></div>
+  </header>
+
+  <!-- 日线交易决策面板：交易员视角（空仓/持仓双视角、结构定位、父子联合、周/月辅助、关键价位） -->
+  <section id="tradeViewPanel" class="trade-panel hidden" aria-label="日线交易决策">
+    <div class="tv-head">
+      <div class="tv-head-main">
+        <div class="tv-title-row">
+          <span class="tv-title">日线交易决策</span>
+          <span class="tv-symbol" id="tvSymbol">—</span>
+          <span class="tv-asof" id="tvAsOf"></span>
+          <span class="tv-phase-chip" id="tvPhase"></span>
+        </div>
+        <div class="tv-headline" id="tvHeadline">等待加载…</div>
+      </div>
+      <div class="tv-verdicts">
+        <div class="tv-verdict" id="tvVerdictEmpty">
+          <div class="tv-v-label">空仓视角</div>
+          <div class="tv-v-badge" id="tvEmptyBadge">—</div>
+          <div class="tv-v-sub" id="tvEmptySub">—</div>
+          <div class="tv-v-plan" id="tvEmptyPlan"></div>
+          <div class="tv-v-stats" id="tvEmptyStats"></div>
+        </div>
+        <div class="tv-verdict" id="tvVerdictHold">
+          <div class="tv-v-label">持仓视角</div>
+          <div class="tv-v-badge" id="tvHoldBadge">—</div>
+          <div class="tv-v-sub" id="tvHoldSub">—</div>
+        </div>
+      </div>
+      <button id="tvToggle" class="tv-toggle" type="button" title="收起/展开交易决策详情">收起详情</button>
+    </div>
+    <div class="tv-body" id="tvBody">
+      <div class="tv-notice hidden" id="tvNotice"></div>
+      <div class="tv-grid" id="tvGrid">
+        <div class="tv-col" id="tvColStructure"></div>
+        <div class="tv-col" id="tvColEmpty"></div>
+        <div class="tv-col" id="tvColHold"></div>
+        <div class="tv-col" id="tvColJoint"></div>
+      </div>
+      <details class="tv-extra hidden" id="tvExtra">
+        <summary>风险提示与决策方法</summary>
+        <div id="tvExtraBody" class="tv-extra-body"></div>
+      </details>
+    </div>
+  </section>
+
+  <main class="layout">
+    <section class="chart-wrap">
+      <div class="chart-toolbar">
+        <div class="toggles">
+          <label><input type="checkbox" id="tParentChild" checked /> 父子级别</label>
+          <label><input type="checkbox" id="tFx" checked /> 分型</label>
+          <label><input type="checkbox" id="tBi" checked /> 笔</label>
+          <label><input type="checkbox" id="tSeg" checked /> 线段</label>
+          <label><input type="checkbox" id="tZs" checked /> 中枢</label>
+          <label><input type="checkbox" id="tBsp" checked /> 买卖点</label>
+          <label><input type="checkbox" id="tTl" checked /> 趋势线</label>
+          <label><input type="checkbox" id="tVol" checked /> 成交量</label>
+          <label><input type="checkbox" id="tMacd" checked /> MACD</label>
+        </div>
+        <div class="chart-meta" id="chartMeta">—</div>
+      </div>
+      <div id="chartContainer" class="chart-container">
+        <div id="parentPane" class="chart-pane">
+          <canvas id="chartCanvas"></canvas>
+          <div id="chartLegend" class="chart-legend"></div>
+          <div id="chartTooltip" class="chart-tooltip hidden"></div>
+          <div id="parentCaption" class="pane-caption hidden"></div>
+        </div>
+        <div id="childPane" class="chart-pane child-pane hidden">
+          <div id="childCaption" class="pane-caption child-caption">次级别</div>
+          <canvas id="childCanvas"></canvas>
+          <div id="childLegend" class="chart-legend"></div>
+          <div id="childTooltip" class="chart-tooltip hidden"></div>
+        </div>
+        <div id="loadingMask" class="loading-mask hidden">
+          <div class="spinner"></div>
+          <span>加载 pytdx 真实行情并计算父级/次级缠论结构…</span>
+        </div>
+        <div id="errorBox" class="error-box hidden"></div>
+      </div>
+    </section>
+
+    <aside class="sidebar">
+      <div class="card">
+        <div class="card-title">分析摘要</div>
+        <div id="reportSummary" class="report-summary">等待加载…</div>
+        <div id="scoreBars" class="score-bars"></div>
+        <div id="counts" class="counts"></div>
+      </div>
+      <div class="card hidden" id="pcCard">
+        <div class="card-title">父级—次级递归（第17/18/61课）</div>
+        <div id="parentChildInfo" class="parent-child-info">—</div>
+        <div class="pc-select-row">
+          <span class="info-label">父级买卖点</span>
+          <select id="pcBspSelect"></select>
+        </div>
+      </div>
+      <div class="card hidden" id="liCard">
+        <div class="card-title">六级别父级—次级互相影响（第91/102课）</div>
+        <div id="levelInfluenceInfo" class="level-influence-info">—</div>
+      </div>
+      <div class="card hidden" id="recursiveCard">
+        <div class="card-title">递归构造链（第17/18/61课）</div>
+        <div id="recursiveInfo" class="recursive-info">—</div>
+      </div>
+      <div class="card hidden" id="assocCard">
+        <div class="card-title">结合律动态重组（第33/36课）</div>
+        <div id="assocInfo" class="assoc-info">—</div>
+      </div>
+      <div class="card hidden" id="strictCard">
+        <div class="card-title">严格二类口径（第101课）</div>
+        <div id="strictInfo" class="strict-info">—</div>
+      </div>
+      <div class="card">
+        <div class="card-title">结构信息（108课规则）</div>
+        <div id="structureInfo" class="structure-info">—</div>
+      </div>
+      <div class="card hidden" id="lessonCard">
+        <div class="card-title">原文规则状态（第46/93/106/107/108课）</div>
+        <div id="lessonRulesInfo" class="structure-info lesson-rules-info">—</div>
+      </div>
+      <div class="card">
+        <div class="card-title">最新买卖点 / 信号</div>
+        <div id="signalList" class="signal-list">—</div>
+      </div>
+      <div class="card">
+        <div class="card-title">完全分类边界</div>
+        <div id="boundaryList" class="boundary-list">—</div>
+      </div>
+    </aside>
+  </main>
+
+  <script src="/app.js"></script>
+</body>
+</html>

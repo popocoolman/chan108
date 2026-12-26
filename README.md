@@ -75,7 +75,7 @@ chan_fusion/
 
 `docs/108/` 收录《缠中说禅：教你炒股票 108 课》全文，按原课程编号拆成 `lesson-001.md` … `lesson-108.md`，
 目录见 [docs/108/README.md](docs/108/README.md)。每课保留原博客发布时间；PDF 页码、水印已清理，
-段落重新排版，正文文字未改动；整理脚本为 `tools/export_lessons_md.py`。
+段落重新排版，正文文字未改动；整理脚本为本地工具，不随仓库公开。
 原文版权归缠中说禅（李彪）所有，仅供学习研究，可与下文「108课原文规则实现」逐条对照。
 
 ## 界面截图
@@ -392,7 +392,7 @@ Web 默认同时拉取六级别并通过「次级周期」选择器切换父/子
 
 ## 数据源
 
-- **pytdx 联网真实行情**（`pytdx_loader.py`）：参考 `tools/tdx_yalibi_model.py` 的 pytdx 用法重写数据层，CLI `--tdx` 与 Web 默认优先使用，无网络时回退本地数据。安装：`pip install pytdx`（或 `pip install -e ".[pytdx]"`）。
+- **pytdx 联网真实行情**（`pytdx_loader.py`）：参考本地 pytdx 用法重写数据层，CLI `--tdx` 与 Web 默认优先使用，无网络时回退本地数据。安装：`pip install pytdx`（或 `pip install -e ".[pytdx]"`）。
   - **一台 TDX 服务器一个专属线程**：`_ServerWorker` 线程内创建/连接/取数/断开 `TdxHq_API`（pytdx 的 socket 有线程亲和性）；任务经队列分发到多台可用服务器并行；坏机（连接失败或返回 None）自动退役换机，传输异常同线程重连重试一次。
   - **1 分钟翻页取尽历史**：按 800 根/页向后翻页（`start=0,800,1600,…`），短页或空页即停；其余周期同样翻页取全量。旧接口 `fetch_pytdx_bars(symbol, freq=Freq.D, last_n=600, use_cache=True)` 完全兼容；新增 `full=False`（或 `last_n<=0`/`None`）取该周期全部可得历史，新增 `fetch_many_pytdx_bars(tasks, use_cache=True, max_workers=None, full=False, hosts=None)` 并行批量取数（返回与 tasks 等长同序）。
   - **实测可得历史**（`sz002104`，2026-12-24 收盘后，首选服务器 `175.6.5.136`，run3）：1m **21600** 根（2026-08-13 09:31~12-24 15:00，27 页+1 空页，1.78s）；5m 23760 根（2024-12-11 起，30 页，1.54s）；15m 7920 根（10 页，0.54s）；30m 3960 根（5 页，0.34s）；60m 1980 根（3 页，0.22s）；日线 4779 根（2007-01-10 起，6 页，0.39s）；周线 1010 根（2 页，0.17s）；月线 239 根（1 页，0.13s，已修复 `Freq.parse("1M")` 被误解析为 1 分钟的问题）。串行 8 周期合计 5.12s（run1 4.60s / run2 5.38s）；8 任务并行 `fetch_many_pytdx_bars` 2.23s（约 2.3x；run1 1.99s / run2 2.34s）；CLI 计划（8 周期全量 + 日线 600 根）并行 2.31s（run1 2.18s / run2 2.30s）。
